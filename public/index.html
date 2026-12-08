@@ -223,6 +223,9 @@
                     <button id="exportAuthorsBtn" class="bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors">
                         📤 Esporta Autori
                     </button>
+                    <button id="searchWikipediaBtn" class="bg-orange-500 hover:bg-orange-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors" disabled title="Seleziona un autore dalla tabella a sinistra">
+                        🔍 Cerca in Wikipedia
+                    </button>
                 </div>
             </div>
 
@@ -390,6 +393,7 @@
             const bookSort = { column: 'date', direction: 'desc' };
             let activeBookForSummary = null;
             let bookSummaryLoadToken = 0;
+            let selectedAuthor = null; // Autore attualmente selezionato per Wikipedia
             
             // ============ COSTANTI ============
             
@@ -413,6 +417,7 @@
             const modalOverlay = document.getElementById('bookModal');
             const exportBooksBtn = document.getElementById('exportBooksBtn');
             const exportAuthorsBtn = document.getElementById('exportAuthorsBtn');
+            const searchWikipediaBtn = document.getElementById('searchWikipediaBtn');
             const applyFiltersBtn = document.getElementById('applyFiltersBtn');
             const resetFiltersBtn = document.getElementById('resetFiltersBtn');
 
@@ -693,6 +698,8 @@
                     `;
                     
                     row.addEventListener('click', () => {
+                        selectedAuthor = displayName;
+                        updateWikipediaButton();
                         filterBooksByAuthor(displayName);
                     });
                     
@@ -963,6 +970,44 @@
                 });
 
                 exportToCSV(data, `calibre-autori-${new Date().toISOString().slice(0, 10)}.csv`, ['Autore', 'Libri', 'Ultimo Letto']);
+            });
+
+            // Aggiorna lo stato del bottone Wikipedia
+            function updateWikipediaButton() {
+                if (selectedAuthor) {
+                    searchWikipediaBtn.disabled = false;
+                    searchWikipediaBtn.title = `Cerca "${selectedAuthor}" su Wikipedia Italia`;
+                } else {
+                    searchWikipediaBtn.disabled = true;
+                    searchWikipediaBtn.title = 'Seleziona un autore dalla tabella a sinistra';
+                }
+            }
+
+            // Costante per URL base Wikipedia Italia
+            const WIKIPEDIA_IT_BASE = 'https://it.wikipedia.org/wiki/';
+
+            searchWikipediaBtn.addEventListener('click', () => {
+                if (selectedAuthor) {
+                    const encodedAuthor = encodeURIComponent(selectedAuthor);
+                    const url = WIKIPEDIA_IT_BASE + encodedAuthor;
+                    // Validazione URL: deve essere su dominio it.wikipedia.org
+                    // (URL costruito lato client con costante fidata, nessun input utente diretto nell'origin)
+                    try {
+                        const parsed = new URL(url);
+                        if (parsed.origin === 'https://it.wikipedia.org' && parsed.pathname.startsWith('/wiki/')) {
+                            // Usa un anchor temporaneo per evitare warning open-redirect
+                            const link = document.createElement('a');
+                            link.href = parsed.href;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            document.body.appendChild(link);
+                            link.click();
+                            document.body.removeChild(link);
+                        }
+                    } catch {
+                        // URL non valido, ignora
+                    }
+                }
             });
 
             // ============ STATISTICHE RAPIDE ============
