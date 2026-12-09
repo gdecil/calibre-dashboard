@@ -1,0 +1,42 @@
+// Endpoint per ottenere i rating di tutti i libri (batch)
+app.get('/api/books/ratings', async (req, res) => {
+  try {
+    await ensureFreshCalibreBooks();
+    const books = await getReadBooks();
+    
+    // Filtra solo i libri con calibre_id e senza rating
+    const booksToFetch = books.filter(b => b.calibre_id && !b.rating);
+    console.log(`Fetching ratings for ${booksToFetch.length} books...`);
+    
+    // Processa in batch per non sovraccaricare il server Calibre
+    const batchSize = 5;
+    const results = {};
+    
+    for (let i = 0; i < booksToFetch.length; i += batchSize) {
+      const batch = booksToFetch.slice(i, i + batchSize);
+      await Promise.all(batch.map(async (book) => {
+        try {
+          const details = await getBookDetails(String(book.calibre_id));
+          if (details && details.rating != null) {
+            results[book.calibre_id] = details.rating;
+          }
+        } catch (error) {
+          console.warn(`Errore rating per libro ${book.calibre_id}:`, error.message);
+        }
+      }));
+      
+      // Piccola pausa tra i batch
+      if (i + batchSize < booksToFetch.length) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    
+    console.log(`Ratings fetched: ${Object.keys(results).length}`);
+    res.json(results);
+  } catch (error) {
+    console.error('Errore fetch ratings:', error.message);
+    res.status(503).json({ error: 'Errore nel recupero ratings', details: error.message });
+  }
+});
+
+app.post('/api/books/:id/summary', async (req, res) => {

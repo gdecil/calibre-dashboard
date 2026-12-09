@@ -1076,6 +1076,9 @@
 
                     renderBooksTable();
 
+                    // Carica i rating mancanti in background
+                    loadMissingRatings();
+
                     // Grafico Top 20 Autori
                     const top20 = authorsData.slice(0, 20);
                     if (window.Chart && document.getElementById('authorsChart')) {
@@ -1130,6 +1133,38 @@
                 } catch (error) {
                     console.error('Errore caricamento dati:', error);
                 }
+            }
+
+            // ============ RATING LAZY LOADING ============
+
+            async function loadMissingRatings() {
+                const booksWithoutRating = allBooks.filter(book => !book.rating && book.calibre_id);
+                if (booksWithoutRating.length === 0) return;
+
+                console.log(`Caricamento rating per ${booksWithoutRating.length} libri...`);
+                
+                // Processa a batch per non sovraccaricare il server
+                const batchSize = 10;
+                for (let i = 0; i < booksWithoutRating.length; i += batchSize) {
+                    const batch = booksWithoutRating.slice(i, i + batchSize);
+                    await Promise.all(batch.map(async (book) => {
+                        try {
+                            const response = await fetch(`/api/books/${encodeURIComponent(book.calibre_id)}/details`);
+                            const data = await response.json();
+                            if (response.ok && data.rating != null) {
+                                book.rating = data.rating;
+                            }
+                        } catch (error) {
+                            console.warn(`Errore caricamento rating per ${book.title}:`, error.message);
+                        }
+                    }));
+                    
+                    // Piccola pausa tra i batch
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                }
+
+                console.log('Rating caricati');
+                renderBooksTable();
             }
 
             // ============ STATISTICHE AVANZATE ============

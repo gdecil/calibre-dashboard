@@ -32,7 +32,7 @@ function mapBook(book) {
         read_at: book.read_at,
         reading_order: book.reading_order,
         status: book.status,
-        rating: book.rating,
+        rating: book.rating ? Math.round(book.rating / 2) : null,
         identifiers: book.identifiers
     };
 }
