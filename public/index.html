@@ -370,8 +370,12 @@
                                     <h3 id="bookSummaryHeading" class="text-sm font-semibold text-slate-700 uppercase">Riassunto</h3>
                                     <p id="bookSummaryStatus" class="mt-1 text-xs text-slate-500" aria-live="polite">Verifica riassunto salvato...</p>
                                 </div>
-                                <button id="generateBookSummaryButton" type="button" disabled class="bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-primary-700 disabled:opacity-50 disabled:cursor-wait">Genera riassunto</button>
+                                <div class="flex gap-2">
+                                    <button id="generateBookSummaryButton" type="button" disabled class="bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-primary-700 disabled:opacity-50 disabled:cursor-wait" title="Genera riassunto con AI">Riassunto AI</button>
+                                    <button id="saveManualSummaryButton" type="button" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-wait">Salva</button>
+                                </div>
                             </div>
+                            <textarea id="manualSummaryText" class="mt-4 w-full text-sm leading-relaxed text-slate-700 border border-slate-300 rounded-lg p-3 min-h-[120px] resize-y" placeholder="Incolla o scrivi il riassunto qui..."></textarea>
                             <div id="bookSummaryText" class="hidden mt-4 text-sm leading-relaxed text-slate-700 whitespace-pre-wrap"></div>
                             <div id="bookSummarySources" class="mt-3"></div>
                         </section>
@@ -619,12 +623,20 @@
             async function loadBookSummary(book, token) {
                 const summaryButton = document.getElementById('generateBookSummaryButton');
                 summaryButton.disabled = true;
+                const manualSummaryTextarea = document.getElementById('manualSummaryText');
+                const summaryTextDiv = document.getElementById('bookSummaryText');
+                summaryTextDiv.textContent = '';
+                summaryTextDiv.classList.add('hidden');
+                manualSummaryTextarea.value = '';
                 try {
                     const response = await fetch(`/api/books/${encodeURIComponent(bookSummaryId(book))}/summary`);
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.details || data.error || 'Riassunto non disponibile');
                     if (token !== bookSummaryLoadToken || activeBookForSummary?.id !== book.id) return;
                     renderBookSummary(data.summary);
+                    if (data.summary) {
+                        manualSummaryTextarea.value = data.summary;
+                    }
                 } catch (error) {
                     if (token !== bookSummaryLoadToken || activeBookForSummary?.id !== book.id) return;
                     document.getElementById('bookSummaryStatus').textContent = `Impossibile caricare il riassunto: ${error.message}`;
@@ -660,6 +672,39 @@
                 }
             }
 
+            async function saveManualSummary(book, token) {
+                if (!book || token !== bookSummaryLoadToken) return;
+                const manualSummaryTextarea = document.getElementById('manualSummaryText');
+                const summaryText = manualSummaryTextarea.value.trim();
+                if (!summaryText) {
+                    document.getElementById('bookSummaryStatus').textContent = 'Il riassunto non può essere vuoto.';
+                    return;
+                }
+                const summaryButton = document.getElementById('generateBookSummaryButton');
+                summaryButton.disabled = true;
+                const summaryStatus = document.getElementById('bookSummaryStatus');
+                summaryStatus.textContent = 'Salvataggio in corso...';
+                try {
+                    const response = await fetch(`/api/books/${encodeURIComponent(bookSummaryId(book))}/summary/manual`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ summary: summaryText })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.details || data.error || 'Salvataggio non riuscito');
+                    if (token !== bookSummaryLoadToken || activeBookForSummary?.id !== book.id) return;
+                    summaryStatus.textContent = 'Riassunto salvato.';
+                    renderBookSummary(summaryText);
+                } catch (error) {
+                    if (token !== bookSummaryLoadToken || activeBookForSummary?.id !== book.id) return;
+                    summaryStatus.textContent = `Salvataggio non riuscito: ${error.message}`;
+                } finally {
+                    if (token === bookSummaryLoadToken && activeBookForSummary?.id === book.id) {
+                        summaryButton.disabled = false;
+                    }
+                }
+            }
+
             function closeBookModal() {
                 activeBookForSummary = null;
                 bookSummaryLoadToken++;
@@ -670,6 +715,9 @@
             closeModalBtn.addEventListener('click', closeBookModal);
             document.getElementById('generateBookSummaryButton').addEventListener('click', () => {
                 generateBookSummary(activeBookForSummary, bookSummaryLoadToken);
+            });
+            document.getElementById('saveManualSummaryButton').addEventListener('click', () => {
+                saveManualSummary(activeBookForSummary, bookSummaryLoadToken);
             });
             modalOverlay.addEventListener('click', (e) => {
                 if (e.target === modalOverlay) closeBookModal();

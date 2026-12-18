@@ -3,9 +3,55 @@ const {
     fetchCalibreBookMetadata,
     fetchCalibreBookCount
 } = require('./services/calibre-opds');
+const { Pool } = require('pg');
+const path = require('path');
+require('dotenv').config();
 
-let books = null;
+let summaryPool = null;
+if (process.env.DATABASE_URL) {
+    summaryPool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+    });
+}
+
+// Fallback: salva nell'AI store se PostgreSQL non disponibile
+const aiChatStore = (function() {
+    try { return require('./services/ai-chat-store')(path.resolve(__dirname, '..', 'data', 'ai-chat.sqlite')); } catch { return null; }
+})();
+
+async function saveBookSummary(bookId, summaryText) {
+    const id = String(bookId || '');
+    if (!/^\d+$/.test(id)) throw new Error('ID libro non valido');
+    const book = getReadBooks().find(b => String(b.calibre_id) === id);
+    if (!book) throw new Error('Libro non trovato');
+    // PostgreSQL prima, fallback AI store
+    if (summaryPool) {
+        const sql = 'INSERT INTO read_books (calibre_id, summary) VALUES ($1, $2) ON CONFLICT (calibre_id) DO UPDATE SET summary = $2';
+        await summaryPool.query(sql, [id, summaryText]);
+    } else if (aiChatStore) {
+        aiChatStore.saveBookSummary(id, book.title, summaryText, [], 'manual');
+    } else {
+        throw new Error('Nessun database disponibile per salvare il riassunto');
+    }
+    book.summary = summaryText;
+    return book.summary;
+}
+
+async function getBookSummary(bookId) {
+    const id = String(bookId || '');
+    const book = getReadBooks().find(b => String(b.calibre_id) === id);
+    if (!book || !book.summary) {
+        if (aiChatStore) {
+            const summary = aiChatStore.getBookSummary(id);
+            if (summary && summary.summary) return summary.summary;
+        }
+        return null;
+    }
+    return book.summary;
+}
 let totalBooks = null;
+let books = null;
 const detailsRequests = new Map();
 let lastRefreshAt = 0;
 let refreshInFlight = null;
@@ -121,7 +167,20 @@ function countValues(values) {
 
 function getStats() {
     const readBooks = getReadBooks();
-    const authors = countValues(readBooks.flatMap(book => book.authors || []));
+    // Separa autori multipli (es. "Robert Jordan & Brandon Sanderson") in voci singole
+    const splitAuthors = (authors) => {
+        const result = [];
+        for (const author of authors || []) {
+            const parts = String(author).split(/\s*&\s*/);
+            for (const part of parts) {
+                const trimmed = part.trim();
+                if (trimmed) result.push(trimmed);
+            }
+        }
+        return result;
+    };
+    const allAuthors = readBooks.flatMap(book => splitAuthors(book.authors));
+    const authors = countValues(allAuthors);
     const authorLastReadDates = new Map();
     const genres = countValues(readBooks.flatMap(book => book.tags || []));
     const years = countValues(readBooks
@@ -132,7 +191,7 @@ function getStats() {
 
     for (const book of readBooks) {
         if (book.read_at) {
-            for (const author of book.authors || []) {
+            for (const author of splitAuthors(book.authors)) {
                 const currentDate = authorLastReadDates.get(author);
                 const readTimestamp = Date.parse(book.read_at);
                 const currentTimestamp = Date.parse(currentDate || '');
@@ -195,5 +254,7 @@ module.exports = {
     getStats,
     getAdvancedStats,
     searchBooks,
+    saveBookSummary,
+    getBookSummary,
     getCoverPath: () => null
 };

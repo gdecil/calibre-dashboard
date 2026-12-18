@@ -19,7 +19,9 @@ const {
   getStats,
   getAdvancedStats,
   searchBooks,
-  getCoverPath
+  getCoverPath,
+  saveBookSummary,
+  getBookSummary
 } = require('./database');
 const { startSyncWorker } = require('./sync-worker');
 const { groupSearchResults, selectSearchCandidates } = require('./services/semantic-search');
@@ -300,14 +302,21 @@ app.delete('/api/ai/conversations/:id', (req, res) => {
   }
 });
 
-app.get('/api/books/:id/summary', (req, res) => {
+app.get('/api/books/:id/summary', async (req, res) => {
   const calibreBookId = String(req.params.id || '');
   if (!/^\d+$/.test(calibreBookId)) {
     return res.status(400).json({ error: 'ID libro non valido' });
   }
 
   try {
-    res.json({ summary: aiChatStore.getBookSummary(calibreBookId) });
+    let summary = await getBookSummary(calibreBookId);
+    if (!summary) {
+      const aiSummary = aiChatStore.getBookSummary(calibreBookId);
+      if (aiSummary && aiSummary.summary) {
+        summary = aiSummary.summary;
+      }
+    }
+    res.json({ summary });
   } catch (error) {
     res.status(500).json({ error: 'Riassunto libro non disponibile', details: error.message });
   }
@@ -401,6 +410,25 @@ app.post('/api/books/:id/summary', async (req, res) => {
       stage: error.stage || 'recupero testo libro',
       upstream_status: error.upstreamStatus || null
     });
+  }
+});
+
+// Salva un riassunto manuale dell'utente nella colonna read_books.summary
+app.post('/api/books/:id/summary/manual', async (req, res) => {
+  const calibreBookId = String(req.params.id || '');
+  if (!/^\d+$/.test(calibreBookId)) {
+    return res.status(400).json({ error: 'ID libro non valido' });
+  }
+  const summaryText = String(req.body?.summary || '').trim();
+  if (!summaryText) {
+    return res.status(400).json({ error: "Il testo del riassunto non puo' essere vuoto." });
+  }
+  try {
+    const result = await saveBookSummary(calibreBookId, summaryText);
+    res.json({ summary: result });
+  } catch (error) {
+    console.error('Errore salvataggio riassunto:', error.message);
+    res.status(502).json({ error: 'Salvataggio riassunto non riuscito', details: error.message });
   }
 });
 

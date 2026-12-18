@@ -175,7 +175,19 @@ test('loads books directly over HTTP without a PostgreSQL URL', async () => {
         const latestReadByAuthor = new Map();
         for (const book of books) {
             if (!book.read_at) continue;
-            for (const author of book.authors) {
+            // Separa autori multipli (es. "Robert Jordan & Brandon Sanderson") in voci singole
+            const splitAuthors = (authors) => {
+                const result = [];
+                for (const author of authors || []) {
+                    const parts = String(author).split(/\s*&\s*/);
+                    for (const part of parts) {
+                        const trimmed = part.trim();
+                        if (trimmed) result.push(trimmed);
+                    }
+                }
+                return result;
+            };
+            for (const author of splitAuthors(book.authors)) {
                 const currentDate = latestReadByAuthor.get(author);
                 if (!currentDate || new Date(book.read_at) > new Date(currentDate)) {
                     latestReadByAuthor.set(author, book.read_at);

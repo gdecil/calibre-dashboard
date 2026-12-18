@@ -347,6 +347,17 @@ async function ensureFreshCalibreBooks() {
     return true;
 }
 
+async function saveBookSummary(bookId, summaryText) {
+    if (useCalibreSqlite) throw new Error('Non supportato in modalità SQLite');
+    if (!useCalibreHttp) throw new Error('Non supportato senza DATABASE_URL o CALIBRE_URL');
+    return calibreHttpDatabase.saveBookSummary(bookId, summaryText);
+}
+
+async function getBookSummary(bookId) {
+    if (useCalibreSqlite || !useCalibreHttp) return null;
+    return calibreHttpDatabase.getBookSummary(bookId);
+}
+
 module.exports = {
     initializeDatabase,
     refreshCalibreBooks,
@@ -361,6 +372,8 @@ module.exports = {
     upsertBook,
     searchBooks,
     getCoverPath,
+    saveBookSummary,
+    getBookSummary,
     testDatabaseConnection,
     pool
 };
